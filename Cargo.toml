@@ -1,0 +1,24 @@
+[package]
+name = "bilanx"
+version = "0.1.0"
+edition = "2021"
+description = "Standalone pure-std Rust differential equivalence runner, bounded delta-debugging shrinker, and property/fuzz oracle"
+license = "MIT"
+
+[lib]
+name = "bilanx"
+path = "src/lib.rs"
+
+[[bin]]
+name = "bilanx"
+path = "src/main.rs"
+
+[[bin]]
+name = "bilanx-mcp"
+path = "src/bin/bilanx-mcp.rs"
+
+[dependencies]
+
+[dev-dependencies]
+
+[build-dependencies]
