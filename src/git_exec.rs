@@ -123,9 +123,15 @@ impl TrustedGit {
         })?;
         let git_str = strip_verbatim_prefix(&git).to_string_lossy().into_owned();
 
-        let mut full_args: Vec<&str> = Vec::with_capacity(args.len() + 4);
-        full_args.push("-c");
-        full_args.push("core.fsmonitor=false");
+        let mut full_args: Vec<&str> = Vec::with_capacity(args.len() + 8);
+        full_args.extend_from_slice(&[
+            "-c",
+            "core.fsmonitor=false",
+            "-c",
+            "gc.auto=0",
+            "-c",
+            "maintenance.auto=false",
+        ]);
         if let Some(autocrlf_arg) = effective_windows_autocrlf_arg(repo_root, &git) {
             full_args.push("-c");
             full_args.push(autocrlf_arg);

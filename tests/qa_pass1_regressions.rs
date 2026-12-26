@@ -127,7 +127,16 @@ fn b1_replay_and_provenance_make_zero_git_object_writes_and_never_leak_bilanx() 
     run_git(&["config", "user.email", "bilanx@example.invalid"]);
     fs::write(repo.join("tracked.txt"), "seed\n").unwrap();
     run_git(&["add", "tracked.txt"]);
-    run_git(&["commit", "-q", "-m", "init"]);
+    run_git(&[
+        "-c",
+        "gc.auto=0",
+        "-c",
+        "maintenance.auto=false",
+        "commit",
+        "-q",
+        "-m",
+        "init",
+    ]);
 
     let store = repo.join(".bilanx");
     let corpus = RegressionCorpus::new(store.clone());
