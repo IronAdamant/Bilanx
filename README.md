@@ -1,29 +1,41 @@
 # Bilanx
 
-**Standalone, zero-dependency Rust differential equivalence runner, bounded delta-debugging shrinker, and property/fuzz oracle.**
+**Compare a reference program against your compiled binary across thousands of generated inputs—and shrink any mismatch down to the smallest failing test case.**
 
-> **Status:** `v0.1.0` implemented, verified, and installed (`bilanx` + `bilanx-mcp`). Pure-`std`, zero external crate dependencies (`Cargo.lock` = 1 package), `#![forbid(unsafe_code)]`, embedded `Velum v0.3.0` core subset cryptographically verified via `velum embed-check src/velum`. See [COMPLETE_PROJECT_DOCUMENTATION.md](COMPLETE_PROJECT_DOCUMENTATION.md) and [wiki-local/spec-project.md](wiki-local/spec-project.md).
-
----
-
-## Why It Matters (Plain English)
-
-Think of **Bilanx** (*Latin: "two-pan balance scale"*) like a **precision balance that weighs a simple reference model against your compiled production binary across thousands of hostile inputs — and automatically distills any mismatch down to the tiniest failing byte sequence**:
-
-- **Practical verification for any compiled binary:** Formal proof annotations are powerful, yet everyday parsers, serializers, state machines, and CLI protocols need fast equivalence checks *today*. Pair a simple reference interpreter (or previous release binary) with your optimized production binary and let Bilanx hammer both with identical inputs.
-- **Explicit comparison semantics:** Choose `--compare bytes` for wire protocols, `--compare text-lf` to avoid Windows `\r\n` vs `\n` noise on text CLIs, or `--compare canonical-json` to compare semantic JSON trees regardless of key order.
-- **Bounded automatic shrinking & deterministic replay:** The instant a divergence occurs, Bilanx runs a bounded delta-debugging shrinker (guaranteed to terminate), hashes the minimal reproducer (`input_sha256`), saves it to an externalized regression corpus, and lets you replay it in milliseconds after every fix.
-- **Fail-closed honesty:** Executing `0` cases is ALWAYS a `FAIL`. Missing optional tools like `cargo-fuzz` report `NOT_INSTALLED` cleanly — never false-green `PASS`.
-
-### Everyday Examples
-
-- **Checking an optimized parser against a reference implementation:** Run `bilanx run --ref-cmd ./ref_parser --target-cmd ./target/release/parser --compare canonical-json --cases 10000 --seed 42 --json`.
-- **Replaying all saved regressions in CI or after a fix:** Run `bilanx replay --ref-cmd ./ref_parser --target-cmd ./target/release/parser --json` to confirm previously failing inputs now match `0` divergences.
-- **Running a bounded offline fuzz campaign:** Run `bilanx fuzz --target decode_frame --max-seconds 30 --max-runs 50000 --json` against a real compiled `cargo-fuzz` target without bloating git history.
+> **Status (`v0.1.0`):** Complete, pure-`std` Rust (`bilanx` CLI + `bilanx-mcp` stdio server), `#![forbid(unsafe_code)]`, zero external crates, verified against `Velum v0.3.6`. See [COMPLETE_PROJECT_DOCUMENTATION.md](COMPLETE_PROJECT_DOCUMENTATION.md) and [wiki-local/spec-project.md](wiki-local/spec-project.md).
 
 ---
 
-## Technical Quickstart (Planned Phase 1+ Surface)
+## What It Does (Plain English)
+
+Think of **Bilanx** (*Latin: "two-pan balance scale"*) as a **precision scale that feeds identical edge-case inputs to a simple reference model and your real production binary, flagging the first disagreement**:
+
+- **Works on any compiled executable:** Great for parsers, codecs, state machines, and CLI tools in any language—pair an older release or simple reference script with your optimized binary and hammer both with thousands of seeded inputs.
+- **Pick how outputs are compared:** Use `--compare bytes` for binary wire formats, `--compare text-lf` to ignore Windows `\r\n` vs. `\n` line-ending noise, or `--compare canonical-json` to compare JSON structurally regardless of key order.
+- **Automatic shrinking & instant replay:** When outputs diverge, Bilanx trims the failing input down to a tiny minimal reproducer, saves it by SHA-256 outside your git tree, and lets you replay all saved regressions in milliseconds after a fix.
+- **Never fakes a pass:** Running `0` cases always exits non-zero (`FAIL`), and missing optional tools like `cargo-fuzz` report `NOT_INSTALLED` instead of false-green `PASS`.
+
+### Common Workflows
+
+- **Test a rewritten parser against the old one:** `bilanx run --ref-cmd ./ref_parser --target-cmd ./target/release/parser --compare canonical-json --cases 10000 --seed 42 --json`
+- **Verify all saved regressions stay fixed:** `bilanx replay --ref-cmd ./ref_parser --target-cmd ./target/release/parser --json`
+- **Run a time-boxed offline fuzz check:** `bilanx fuzz --target decode_frame --max-seconds 30 --max-runs 50000 --json`
+
+### Install from Source
+
+Requires Rust `1.83+` (zero external dependencies):
+
+```sh
+git clone https://github.com/IronAdamant/Bilanx && cd Bilanx
+cargo install --path . --locked   # installs `bilanx` and `bilanx-mcp`
+bilanx ready --json
+```
+
+> Everything below this line is the **Technical Reference**.
+
+---
+
+## Technical Quickstart
 
 ### CLI Commands
 
@@ -81,7 +93,7 @@ Bilanx is a strictly **pure-`std` Rust** binary (`rust-toolchain.toml` pinned to
 - `Cargo.lock` contains strictly **`1` package** (`bilanx`), enforced mechanically by `tests/zero_deps.rs`.
 - `#![forbid(unsafe_code)]` at crate root.
 - Pure-`std` deterministic PRNG (`SplitMix64` / `xoshiro256**`), byte/UTF-8/JSON mutator, and bounded `ddmin` delta-debugging shrinker.
-- Shared primitives are embedded verbatim from **Velum v0.3.0** into `src/velum/` and cryptographically verified via `velum embed-check src/velum` and `tests/velum_copy.rs`.
+- Shared primitives are embedded verbatim from **Velum v0.3.6** into `src/velum/` and cryptographically verified via `velum embed-check src/velum` and `tests/velum_copy.rs`.
 - External runners (`cargo-fuzz`, `cargo test` for `proptest`) are invoked strictly out-of-process when present; Bilanx **never** auto-installs toolchains.
 
 ---
@@ -108,7 +120,7 @@ Bilanx is a strictly **pure-`std` Rust** binary (`rust-toolchain.toml` pinned to
 
 ## Documentation Map
 
-- [COMPLETE_PROJECT_DOCUMENTATION.md](COMPLETE_PROJECT_DOCUMENTATION.md) — Full file and planned module inventory.
+- [COMPLETE_PROJECT_DOCUMENTATION.md](COMPLETE_PROJECT_DOCUMENTATION.md) — Full file and module inventory.
 - [LLM_Development.md](LLM_Development.md) — Chronological development log and phase tracker.
 - [wiki-local/index.md](wiki-local/index.md) — Architecture diagram and complete wiki navigation.
 - [wiki-local/spec-project.md](wiki-local/spec-project.md) — Full Phase 0.0 engineering specification.
