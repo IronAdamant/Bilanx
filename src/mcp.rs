@@ -8,7 +8,7 @@
 //! - Compact-by-default JSON payloads (`<= 2048` bytes via `velum::compact`) with
 //!   explicit `truncated_count` and `verbose_hint`; pass `verbose: true` for full output.
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 use crate::adapters::cargo_fuzz::{
     CargoFuzzAdapter, CargoFuzzConfig, DEFAULT_FUZZ_MAX_RUNS, DEFAULT_FUZZ_MAX_SECONDS,
@@ -28,6 +28,247 @@ use crate::velum::mcp::{
     ErrorClass, McpHandler, McpServerInfo, ToolAnnotations, ToolResult, ToolSpec,
 };
 use crate::velum::root::RootError;
+
+const MAX_MCP_CASES: u64 = 100_000;
+const MAX_MCP_SECONDS: u64 = 300;
+const DEFAULT_MCP_RUN_MAX_SECONDS: u64 = 60;
+const MAX_MCP_CASE_TIMEOUT_MS: u64 = 30_000;
+const MAX_MCP_WAIT_MS: u64 = 60_000;
+const MAX_MCP_SHRINK_STEPS: u64 = 5_000;
+const MAX_MCP_SHRINK_TIMEOUT_MS: u64 = 30_000;
+const MAX_MCP_FUZZ_RUNS: u64 = 1_000_000;
+
+fn is_banned_mcp_executable_stem(stem: &str) -> bool {
+    let low = stem.to_ascii_lowercase();
+    let trimmed = low
+        .strip_suffix(".exe")
+        .or_else(|| low.strip_suffix(".cmd"))
+        .or_else(|| low.strip_suffix(".bat"))
+        .or_else(|| low.strip_suffix(".com"))
+        .unwrap_or(&low);
+    if trimmed.starts_with("python3.")
+        || trimmed.starts_with("python2.")
+        || trimmed.starts_with("perl5.")
+        || trimmed.starts_with("ruby")
+        || trimmed.starts_with("php")
+        || trimmed.starts_with("lua")
+        || trimmed.starts_with("bash")
+        || trimmed.starts_with("zsh")
+        || trimmed.starts_with("tclsh")
+    {
+        return true;
+    }
+    matches!(
+        trimmed,
+        "sh" | "bash"
+            | "zsh"
+            | "dash"
+            | "ksh"
+            | "csh"
+            | "tcsh"
+            | "fish"
+            | "cmd"
+            | "powershell"
+            | "pwsh"
+            | "python"
+            | "python2"
+            | "python3"
+            | "node"
+            | "deno"
+            | "bun"
+            | "ruby"
+            | "perl"
+            | "php"
+            | "osascript"
+            | "swift"
+            | "awk"
+            | "gawk"
+            | "mawk"
+            | "nawk"
+            | "sed"
+            | "gsed"
+            | "find"
+            | "tee"
+            | "sqlite3"
+            | "lua"
+            | "tclsh"
+            | "expect"
+            | "env"
+            | "sudo"
+            | "su"
+            | "xargs"
+            | "script"
+            | "arch"
+            | "nice"
+            | "nohup"
+            | "caffeinate"
+            | "xcrun"
+            | "timeout"
+            | "time"
+            | "setsid"
+            | "stdbuf"
+            | "make"
+            | "open"
+            | "launchctl"
+            | "plutil"
+            | "sandbox-exec"
+            | "rm"
+            | "rmdir"
+            | "mv"
+            | "cp"
+            | "dd"
+            | "ln"
+            | "unlink"
+            | "chmod"
+            | "chown"
+            | "chflags"
+            | "xattr"
+            | "install"
+            | "truncate"
+            | "shred"
+            | "ed"
+            | "ex"
+            | "vi"
+            | "vim"
+            | "patch"
+            | "unzip"
+            | "cpio"
+            | "pax"
+            | "bsdtar"
+            | "curl"
+            | "wget"
+            | "ditto"
+            | "tar"
+            | "rsync"
+            | "scp"
+            | "nc"
+            | "netcat"
+            | "socat"
+            | "git"
+            | "ssh"
+            | "ssh-keygen"
+            | "sigillum"
+            | "sigillum-mcp"
+            | "legatus"
+            | "legatus-mcp"
+            | "mem-harness"
+            | "adsertio"
+            | "adsertio-mcp"
+            | "fabrica"
+            | "fabrica-mcp"
+            | "praxis"
+            | "praxis-mcp"
+    )
+}
+
+fn resolve_command_on_path(bin: &str) -> Option<PathBuf> {
+    let p = Path::new(bin);
+    if p.components().count() > 1 {
+        return p.exists().then(|| p.to_path_buf());
+    }
+    let path_var = std::env::var_os("PATH")?;
+    for dir in std::env::split_paths(&path_var) {
+        if dir.as_os_str().is_empty() {
+            continue;
+        }
+        let cand = dir.join(bin);
+        if cand.is_file() {
+            return Some(cand);
+        }
+        #[cfg(windows)]
+        for ext in [".exe", ".cmd", ".bat", ".com"] {
+            let with_ext = dir.join(format!("{bin}{ext}"));
+            if with_ext.is_file() {
+                return Some(with_ext);
+            }
+        }
+    }
+    None
+}
+
+fn extract_shebang_interpreters(path: &Path) -> Vec<String> {
+    use std::io::Read;
+    let Ok(meta) = std::fs::symlink_metadata(path) else {
+        return Vec::new();
+    };
+    if !meta.file_type().is_file() {
+        return Vec::new();
+    }
+    let Ok(mut f) = std::fs::File::open(path) else {
+        return Vec::new();
+    };
+    let mut buf = [0u8; 256];
+    let n = f.read(&mut buf).unwrap_or(0);
+    if n < 2 || &buf[..2] != b"#!" {
+        return Vec::new();
+    }
+    let line_end = buf[..n]
+        .iter()
+        .position(|&b| b == b'\n' || b == b'\r')
+        .unwrap_or(n);
+    let line = String::from_utf8_lossy(&buf[2..line_end]);
+    let parts: Vec<String> = line.split_whitespace().map(str::to_string).collect();
+    if parts.is_empty() {
+        return Vec::new();
+    }
+    let mut out = vec![parts[0].clone()];
+    let first_stem = Path::new(&parts[0])
+        .file_name()
+        .and_then(|s| s.to_str())
+        .unwrap_or("")
+        .to_ascii_lowercase();
+    if first_stem == "env" {
+        for tok in parts.iter().skip(1) {
+            if tok.starts_with('-') || tok.contains('=') {
+                continue;
+            }
+            out.push(tok.clone());
+            break;
+        }
+    }
+    out
+}
+
+fn validate_mcp_command(label: &str, cmd: &[String]) -> Result<(), ToolResult> {
+    let Some(bin) = cmd.first().filter(|s| !s.trim().is_empty()) else {
+        return Err(ToolResult::err(
+            ErrorClass::InvalidParams,
+            format!("missing {label} executable"),
+        ));
+    };
+    let check_single = |target_bin: &str, depth_note: &str| -> Result<PathBuf, ToolResult> {
+        let p = Path::new(target_bin);
+        if let Some(name) = p.file_name().and_then(|s| s.to_str()) {
+            if is_banned_mcp_executable_stem(name) {
+                return Err(ToolResult::err(
+                    ErrorClass::PolicyDenied,
+                    format!("MCP {label} refuses {depth_note}shell, interpreter, or admin binary '{target_bin}'"),
+                ));
+            }
+        }
+        let resolved = resolve_command_on_path(target_bin).unwrap_or_else(|| p.to_path_buf());
+        if let Ok(canon) = std::fs::canonicalize(&resolved) {
+            if let Some(name) = canon.file_name().and_then(|s| s.to_str()) {
+                if is_banned_mcp_executable_stem(name) {
+                    return Err(ToolResult::err(
+                        ErrorClass::PolicyDenied,
+                        format!(
+                            "MCP {label} refuses {depth_note}symlink/alias resolving to banned binary '{}'",
+                            canon.display()
+                        ),
+                    ));
+                }
+            }
+            return Ok(canon);
+        }
+        Ok(resolved)
+    };
+    let resolved = check_single(bin, "")?;
+    for interp in extract_shebang_interpreters(&resolved) {
+        let _ = check_single(&interp, "shebang script invoking ")?;
+    }
+    Ok(())
+}
 
 type ParsedRunArgs = (Option<PathBuf>, bool, Option<PathBuf>, bool, DualRunConfig);
 
@@ -96,6 +337,8 @@ impl BilanxMcpHandler {
         let (project_root, allow_home, _, verbose) = self.parse_common(args).map_err(inv)?;
         let ref_cmd = parse_cmd_arg(args, "ref_cmd").map_err(inv)?;
         let target_cmd = parse_cmd_arg(args, "target_cmd").map_err(inv)?;
+        validate_mcp_command("ref_cmd", &ref_cmd)?;
+        validate_mcp_command("target_cmd", &target_cmd)?;
         let compare =
             parse_opt_enum(args, "compare", CompareMode::parse, CompareMode::Bytes).map_err(inv)?;
         let generator = parse_opt_enum(
@@ -106,18 +349,47 @@ impl BilanxMcpHandler {
         )
         .map_err(inv)?;
         let cases = opt_u64_strict(args, "cases", 100).map_err(inv)?;
+        if cases > MAX_MCP_CASES {
+            return Err(inv(format!(
+                "cases ({cases}) exceeds MCP maximum ({MAX_MCP_CASES})"
+            )));
+        }
         let seed = opt_opt_u64_strict(args, "seed")
             .map_err(inv)?
             .unwrap_or_else(InputMutator::generate_default_seed);
         let raw_corpus_dir = opt_path_strict(args, "corpus_dir").map_err(inv)?;
         let case_timeout_ms =
             opt_u64_strict(args, "case_timeout_ms", DEFAULT_CASE_TIMEOUT_MS).map_err(inv)?;
-        let max_seconds = opt_opt_u64_strict(args, "max_seconds").map_err(inv)?;
-        let max_shrink_steps =
+        if case_timeout_ms > MAX_MCP_CASE_TIMEOUT_MS {
+            return Err(inv(format!(
+                "case_timeout_ms ({case_timeout_ms}) exceeds MCP maximum ({MAX_MCP_CASE_TIMEOUT_MS})"
+            )));
+        }
+        let max_seconds = match opt_opt_u64_strict(args, "max_seconds").map_err(inv)? {
+            Some(s) if s > MAX_MCP_SECONDS => {
+                return Err(inv(format!(
+                    "max_seconds ({s}) exceeds MCP maximum ({MAX_MCP_SECONDS})"
+                )));
+            }
+            Some(s) => Some(s),
+            None => Some(DEFAULT_MCP_RUN_MAX_SECONDS),
+        };
+        let max_shrink_steps_u64 =
             opt_u64_strict(args, "max_shrink_steps", DEFAULT_MAX_SHRINK_STEPS as u64)
-                .map_err(inv)? as usize;
+                .map_err(inv)?;
+        if max_shrink_steps_u64 > MAX_MCP_SHRINK_STEPS {
+            return Err(inv(format!(
+                "max_shrink_steps ({max_shrink_steps_u64}) exceeds MCP maximum ({MAX_MCP_SHRINK_STEPS})"
+            )));
+        }
+        let max_shrink_steps = max_shrink_steps_u64 as usize;
         let shrink_timeout_ms =
             opt_u64_strict(args, "shrink_timeout_ms", DEFAULT_SHRINK_TIMEOUT_MS).map_err(inv)?;
+        if shrink_timeout_ms > MAX_MCP_SHRINK_TIMEOUT_MS {
+            return Err(inv(format!(
+                "shrink_timeout_ms ({shrink_timeout_ms}) exceeds MCP maximum ({MAX_MCP_SHRINK_TIMEOUT_MS})"
+            )));
+        }
         let cfg = DualRunConfig {
             ref_cmd,
             target_cmd,
@@ -148,18 +420,38 @@ impl BilanxMcpHandler {
             Ok(v) => v,
             Err(e) => return ToolResult::err(ErrorClass::InvalidParams, e),
         };
+        if let Err(err) = validate_mcp_command("ref_cmd", &ref_cmd) {
+            return err;
+        }
+        if let Err(err) = validate_mcp_command("target_cmd", &target_cmd) {
+            return err;
+        }
         let compare = match parse_opt_enum(args, "compare", CompareMode::parse, CompareMode::Bytes)
         {
             Ok(m) => m,
             Err(e) => return ToolResult::err(ErrorClass::InvalidParams, e),
         };
         let wait_ms = match opt_u64_strict(args, "wait_ms", DEFAULT_REPLAY_WAIT_MS) {
-            Ok(v) => v,
+            Ok(v) if v <= MAX_MCP_WAIT_MS => v,
+            Ok(v) => {
+                return ToolResult::err(
+                    ErrorClass::InvalidParams,
+                    format!("wait_ms ({v}) exceeds MCP maximum ({MAX_MCP_WAIT_MS})"),
+                )
+            }
             Err(e) => return ToolResult::err(ErrorClass::InvalidParams, e),
         };
         let case_timeout_ms = match opt_u64_strict(args, "case_timeout_ms", DEFAULT_CASE_TIMEOUT_MS)
         {
-            Ok(v) => v,
+            Ok(v) if v <= MAX_MCP_CASE_TIMEOUT_MS => v,
+            Ok(v) => {
+                return ToolResult::err(
+                    ErrorClass::InvalidParams,
+                    format!(
+                        "case_timeout_ms ({v}) exceeds MCP maximum ({MAX_MCP_CASE_TIMEOUT_MS})"
+                    ),
+                )
+            }
             Err(e) => return ToolResult::err(ErrorClass::InvalidParams, e),
         };
 
@@ -204,11 +496,23 @@ impl BilanxMcpHandler {
             Err(e) => return ToolResult::err(ErrorClass::InvalidParams, e),
         };
         let max_seconds = match opt_u64_strict(args, "max_seconds", DEFAULT_FUZZ_MAX_SECONDS) {
-            Ok(v) => v,
+            Ok(v) if v <= MAX_MCP_SECONDS => v,
+            Ok(v) => {
+                return ToolResult::err(
+                    ErrorClass::InvalidParams,
+                    format!("max_seconds ({v}) exceeds MCP maximum ({MAX_MCP_SECONDS})"),
+                )
+            }
             Err(e) => return ToolResult::err(ErrorClass::InvalidParams, e),
         };
         let max_runs = match opt_u64_strict(args, "max_runs", DEFAULT_FUZZ_MAX_RUNS) {
-            Ok(v) => v,
+            Ok(v) if v <= MAX_MCP_FUZZ_RUNS => v,
+            Ok(v) => {
+                return ToolResult::err(
+                    ErrorClass::InvalidParams,
+                    format!("max_runs ({v}) exceeds MCP maximum ({MAX_MCP_FUZZ_RUNS})"),
+                )
+            }
             Err(e) => return ToolResult::err(ErrorClass::InvalidParams, e),
         };
 

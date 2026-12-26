@@ -14,7 +14,7 @@ use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
 use crate::adapters::{
-    base_env_allowlist, checked_deadline, safe_timeout_ms, safe_timeout_secs, LedgerItem,
+    checked_deadline, safe_timeout_ms, safe_timeout_secs, untrusted_binary_env, LedgerItem,
 };
 use crate::compare::{
     CompareMode, ComparisonOutcome, DivergenceDetail, ExecutionOutput, OutputComparator,
@@ -196,6 +196,11 @@ impl DualBinaryRunner {
         seeds: Vec<Vec<u8>>,
     ) -> (u64, u64, Vec<ReproducerRecord>, Option<String>) {
         let mut mutator = InputMutator::new(config.seed, config.generator, seeds);
+        let scratch_home = TempScratchDir::create_empty_dir("bilanx-home");
+        let base_env = match &scratch_home {
+            Ok(g) => untrusted_binary_env(&g.0),
+            Err(e) => return (0, 0, Vec::new(), Some(e.clone())),
+        };
         let ctx = EvalCtx {
             ref_cmd: &config.ref_cmd,
             target_cmd: &config.target_cmd,
@@ -203,7 +208,7 @@ impl DualBinaryRunner {
             deadline: config
                 .max_seconds
                 .map(|s| checked_deadline(safe_timeout_secs(s))),
-            base_env: base_env_allowlist(),
+            base_env,
             cmp: OutputComparator::new(config.compare),
         };
         let (mut cases, mut divs) = (0u64, 0u64);
@@ -288,12 +293,16 @@ impl DualBinaryRunner {
             return fail("corpus empty: 0 reproducers executed (fail-closed)");
         }
 
+        let scratch_home = match TempScratchDir::create_empty_dir("bilanx-home") {
+            Ok(g) => g,
+            Err(e) => return fail(&e),
+        };
         let ctx = EvalCtx {
             ref_cmd: &config.ref_cmd,
             target_cmd: &config.target_cmd,
             case_timeout: safe_timeout_ms(config.case_timeout_ms),
             deadline: Some(checked_deadline(safe_timeout_ms(config.wait_ms))),
-            base_env: base_env_allowlist(),
+            base_env: untrusted_binary_env(&scratch_home.0),
             cmp: OutputComparator::new(config.compare),
         };
         let (mut cases, mut divs, mut failing) = (0u64, 0u64, Vec::new());
@@ -345,6 +354,12 @@ impl DualBinaryRunner {
 struct TempScratchDir(PathBuf);
 
 impl TempScratchDir {
+    fn create_empty_dir(prefix: &str) -> Result<Self, String> {
+        let dir = env::temp_dir().join(format!("{prefix}-{}", id_hex(8)));
+        fs::create_dir_all(&dir).map_err(|e| format!("failed to create scratch dir: {e}"))?;
+        Ok(Self(dir))
+    }
+
     fn create_with_input(input: &[u8]) -> Result<(Self, PathBuf), String> {
         let dir = env::temp_dir().join(format!("bilanx-case-{}", id_hex(8)));
         fs::create_dir_all(&dir).map_err(|e| format!("failed to create scratch dir: {e}"))?;

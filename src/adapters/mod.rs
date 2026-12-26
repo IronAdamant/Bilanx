@@ -119,6 +119,38 @@ pub fn base_env_allowlist() -> Vec<(String, String)> {
     out
 }
 
+/// Environment allowlist for untrusted differential target/reference binaries:
+/// strips real host `HOME`/`USERPROFILE`/`HOMEDRIVE`/`HOMEPATH` and redirects
+/// them to an ephemeral scratch directory so target binaries cannot read user
+/// secrets (`~/.ssh`, `~/.aws`, `~/.config/sigillum`).
+pub fn untrusted_binary_env(scratch_home: &Path) -> Vec<(String, String)> {
+    const SAFE_KEYS: &[&str] = &[
+        "TEMP",
+        "TMP",
+        "TMPDIR",
+        "PATHEXT",
+        "COMSPEC",
+        "LANG",
+        "LC_ALL",
+        "SYSTEMDRIVE",
+    ];
+    let home_s = scratch_home.to_string_lossy().into_owned();
+    let mut out = vec![
+        ("HOME".to_string(), home_s.clone()),
+        ("USERPROFILE".to_string(), home_s),
+    ];
+    for &key in SAFE_KEYS {
+        if let Some(val) = env::var_os(key) {
+            if let Ok(s) = val.into_string() {
+                if !s.is_empty() {
+                    out.push((key.to_string(), s));
+                }
+            }
+        }
+    }
+    out
+}
+
 /// Probes availability of out-of-process tools without mutating disk or toolchains.
 #[derive(Debug, Clone, Copy, Default)]
 pub struct AdapterProbe;

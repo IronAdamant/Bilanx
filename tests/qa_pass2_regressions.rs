@@ -10,7 +10,9 @@
 use std::env;
 use std::fs;
 use std::path::{Path, PathBuf};
-use std::process::{Command, Stdio};
+#[cfg(windows)]
+use std::process::Stdio;
+use std::process::Command;
 use std::time::Duration;
 
 use bilanx::adapters::cargo_fuzz::{CargoFuzzAdapter, CargoFuzzConfig};

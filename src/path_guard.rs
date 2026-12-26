@@ -351,6 +351,10 @@ fn walk_existing_no_symlinks(
             Component::CurDir => {}
             Component::Normal(_) | Component::ParentDir => {
                 cur.push(comp);
+                #[cfg(target_os = "macos")]
+                if matches!(cur.to_str(), Some("/var" | "/tmp")) {
+                    continue;
+                }
                 match fs::symlink_metadata(&cur) {
                     Ok(m) if PathGuard::is_symlink_or_reparse(&m) => {
                         return Err(denied(format!(
@@ -389,7 +393,21 @@ fn to_abs_no_canon(path: &Path) -> Result<PathBuf, PathGuardError> {
 
 fn join_under_root(canon_root: &Path, path: &Path) -> PathBuf {
     if path.is_absolute() {
-        strip_verbatim_prefix(path)
+        let stripped = strip_verbatim_prefix(path);
+        #[cfg(target_os = "macos")]
+        {
+            let s = stripped.to_string_lossy();
+            if s.starts_with("/tmp/")
+                || s == "/tmp"
+                || s.starts_with("/var/")
+                || s == "/var"
+                || s.starts_with("/etc/")
+                || s == "/etc"
+            {
+                return PathBuf::from(format!("/private{s}"));
+            }
+        }
+        stripped
     } else {
         canon_root.join(path)
     }

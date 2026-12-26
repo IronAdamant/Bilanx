@@ -143,7 +143,27 @@ impl CliRunner {
                     CliOutput::fail(text, String::new())
                 }
             }
-            Err(e) => CliOutput::fail(String::new(), format!("error: {e}\n")),
+            Err(e) => {
+                if parsed.json {
+                    let msg = e.to_string();
+                    let mut env = crate::velum::health::ReadyEnvelope::new(
+                        "bilanx",
+                        env!("CARGO_PKG_VERSION"),
+                        crate::velum::health::HealthState::Error,
+                        msg.clone(),
+                    )
+                    .with_state("error")
+                    .to_json();
+                    env.set_key("schema_version", JsonValue::Int(1));
+                    env.set_key("error", JsonValue::Str(msg));
+                    CliOutput::fail(
+                        format!("{}\n", env.to_json_string()),
+                        format!("error: {e}\n"),
+                    )
+                } else {
+                    CliOutput::fail(String::new(), format!("error: {e}\n"))
+                }
+            }
         }
     }
 

@@ -550,6 +550,7 @@ fn next_reproducer_id(records: &[ReproducerRecord], rep_dir: &Path) -> String {
 
 fn is_safe_reproducer_id(id: &str) -> bool {
     !id.is_empty()
+        && !id.starts_with('-')
         && id.len() <= 64
         && id
             .bytes()
