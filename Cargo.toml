@@ -2,6 +2,7 @@
 name = "bilanx"
 version = "0.1.0"
 edition = "2021"
+rust-version = "1.83"
 description = "Standalone pure-std Rust differential equivalence runner, bounded delta-debugging shrinker, and property/fuzz oracle"
 license = "MIT"
 

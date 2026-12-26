@@ -145,3 +145,11 @@ Chronological, append-only engineering record for **Bilanx** (Idea 2.3, Backend 
 - **`MR2-S-7` [P1] (`src/receipt.rs`):** Added ephemeral `core.excludesFile` in `TempGitIndex` excluding all 19 shared suite tool-state dotdirs (`.adsertio`, `.atlas`, `.bilanx`, `.certum`, `.chisel`, `.coordinationhub`, `.fabrica`, `.legatus`, `.libellus`, `.limes`, `.mem-harness`, `.praxis`, `.probatio`, `.relatum`, `.sigillum`, `.stele-context`, `.trammel`, `.vigil`, `.wikifier`) from untracked working-tree staging (`git -c core.excludesFile=<exclude> add -A`), replacing `:(exclude).bilanx` so clean repos with sibling tool stores always produce `git_tree == HEAD^{tree}` (never a deleted ghost tree OID) without colliding with `.git/info/exclude` and with zero `.git/index` or `.git/objects/` mutation.
 - Added `tests/mr2_regressions.rs` (**1/1 PASS**) and updated `COMPLETE_PROJECT_DOCUMENTATION.md` + `wiki-local/` (`index.md`, `libraries-internal.md`, `funcs-adapters-and-servers.md`, `versions/v0.2.10.md`), preserving strictly 3 root `.md` / 0 `.txt`, `#![forbid(unsafe_code)]`, `Cargo.lock` == 1 package, `0` TODOs, `<500` exec LOC across every non-velum `.rs` file (`max=487`), and embedded `src/velum/` untouched (`stamp=8f7c6b9244b5cd34af49e9bf2d7918cd45f75a15e0ca6f70845e387f883c0756`).
 - Verified `velum embed-check src/velum`, `cargo fmt --check`, `cargo clippy --locked --all-targets -j 2 -- -D warnings`, `cargo test --locked -j 2 -- --test-threads=4` (**78/78 PASS**), and release build + `cargo install --path . --locked --force -j 2` SHA-256 parity (`bilanx.exe` `F2990FAF29E60511F205C0191A97EBA4340B6DC24D78A604A917B074C6FE8789`, `bilanx-mcp.exe` `8C7E530326C6F709DF8B23C44C22C02F1B148DF45D6884F6899476E91324B10C`).
+
+
+---
+
+## 2026-12-26 — Formal MSRV Declaration (`v0.2.11`)
+
+- **`Cargo.toml`:** Added `rust-version = "1.83"` under `[package]` so `Bilanx` formally declares the same 1.83 MSRV as `rust-toolchain.toml`, CI, and all four Phase 5 sibling tools (`Certum`, `Limes`, `Fabrica`, `Legatus`).
+- Verified `cargo fmt --check`, `cargo clippy --locked --all-targets -- -D warnings`, and `cargo test --locked` all pass cleanly.

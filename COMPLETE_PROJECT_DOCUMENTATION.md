@@ -2,7 +2,7 @@
 
 > First-line invariant: **Read this file before any code change.** Bilanx is a pure-`std`, zero-external-dependency Rust differential equivalence runner, bounded delta-debugging shrinker, and property/fuzz oracle (Backend `#17`). Every Rust source file MUST stay strictly `<500` executable LOC, define at most one primary domain type, contain zero unresolved TODOs, and enforce `#![forbid(unsafe_code)]`.
 
-Updated: 2026-12-25 (`v0.2.10` — Meta-Adversarial Review #2 Remediation: `MR2-S-7` 19 shared suite tool-state dotdir `core.excludesFile` exclusions in ephemeral `git_tree` stamping).
+Updated: 2026-12-26 (`v0.2.11` — Formal `rust-version = "1.83"` MSRV declaration in `Cargo.toml`).
 
 ## Repository Documentation Policy
 
