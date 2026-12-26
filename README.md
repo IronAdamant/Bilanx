@@ -3,7 +3,7 @@
 [![CI](https://github.com/IronAdamant/Bilanx/actions/workflows/ci.yml/badge.svg)](https://github.com/IronAdamant/Bilanx/actions/workflows/ci.yml)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 
-**Put two versions of a program side by side, throw thousands of test inputs at both, and pinpoint the smallest case where they disagree.**
+**Put two versions of a program side by side, throw thousands of generated inputs at both, and pinpoint a small case where they disagree.**
 
 > **Want the deep technical details or using this with an AI coding tool?** Jump straight to [AGENTS.md](AGENTS.md) for exact command flags, security guarantees, schemas, and integration specs.
 
@@ -18,7 +18,7 @@ Suppose you rewrite a slow tool to make it faster, or replace an older piece of 
 Think of Bilanx as a **tireless side-by-side tester**:
 
 - **Works with any two runnable programs:** Pair an old release or simple prototype with your new fast version—written in Rust, Python, Go, C++, or any mix of languages—and Bilanx feeds the exact same generated inputs to both.
-- **Shrinks huge failures down to a tiny example:** When it catches a difference on a messy 500-byte input, Bilanx trims that input down step by step until it finds the tiniest possible case (often just 1 or 2 bytes) that still triggers the bug.
+- **Shrinks messy failures down to a much smaller case:** When it catches a disagreement on a large input, Bilanx trims it down step by step to a much smaller case that still triggers the bug (often just 1 or 2 bytes, depending on the bug's minimum trigger). *(Default random byte inputs are 1–96 bytes; pass a seed corpus with `--corpus-dir` when testing bugs that need large or rare inputs.)*
 - **Remembers every bug it ever found:** Failing examples are saved automatically outside your Git history so after you fix the bug, one quick command replays every past failure in milliseconds to make sure none come back.
 - **Compares outputs the way your program actually works:** Match exact bytes for binary formats, ignore Windows vs. macOS/Linux line-ending differences for text, or compare JSON by meaning regardless of key order.
 - **Never fakes a pass:** If zero tests actually ran, Bilanx fails loudly instead of reporting green.
