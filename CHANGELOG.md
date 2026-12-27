@@ -2,6 +2,12 @@
 
 All notable changes to **Bilanx** (Differential Equivalence Runner, Bounded Delta-Debugging Shrinker & Property/Fuzz Oracle — Backend `#17`) are documented in this file.
 
+## [Unreleased] - 2026-12-28
+
+### Fixed & Updated
+- **Temp-Index Stamper & `Velum v0.3.7` Sync (`1445551`):** Expanded `SUITE_TOOL_STATE_DIRS` in `src/receipt.rs` from 19 to 26 excluded sibling suite state directories (adding `.hub`, `.mnema`, `.stele`, `.swarmnotes`, `.swarmwork`, `.wikifier_staging`, and `_harness`, covered by `tests/mr2_regressions.rs`) and synced embedded 16-file `src/velum/` (`root.rs`) to **`Velum v0.3.7`** (`stamp=dbeb8b01...`, **79/79** tests).
+- **Cross-OS CI, macOS Hardening, MSRV & Docs (`34aa22f`, `b028958`, `188b807`, `3274a90`, `0bcb66e`, `cd50a31`, `cde9c88`):** Hardened macOS runner/path guards and 5-state `ready` JSON errors, added the 3-OS GitHub Actions workflow (`.github/workflows/ci.yml`), disabled git auto-maintenance lock races in `TrustedGit`, declared `rust-version = "1.83"` in `Cargo.toml`, and added plain-English `README.md` (with `--corpus-dir` guidance) + technical `AGENTS.md`.
+
 ## [0.1.0] - 2026-12-26
 
 ### Added
