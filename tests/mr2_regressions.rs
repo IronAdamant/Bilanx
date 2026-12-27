@@ -151,3 +151,95 @@ fn mr2_s_7_bilanx_excludes_all_19_suite_tool_state_dotdirs_from_git_tree() {
         "untracked source file must still produce a distinct git_tree"
     );
 }
+
+#[test]
+fn cold_repo_readonly_and_absent_info_exclude_ignores_all_sibling_tool_stores() {
+    let repo = TempRepo::new("cold-exclude");
+    repo.write("src/lib.rs", "pub fn clean() -> u32 { 1 }\n");
+    repo.commit_all("init");
+    let head_tree = run_git(&repo.0, &["rev-parse", "HEAD^{tree}"]);
+
+    // Make `.git/info/exclude` empty and read-only (`0444`), simulating `legatus wrap`.
+    let info_exclude = repo.0.join(".git/info/exclude");
+    fs::write(&info_exclude, "").unwrap();
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        fs::set_permissions(&info_exclude, fs::Permissions::from_mode(0o444)).unwrap();
+    }
+    #[cfg(not(unix))]
+    {
+        let mut perms = fs::metadata(&info_exclude).unwrap().permissions();
+        perms.set_readonly(true);
+        fs::set_permissions(&info_exclude, perms).unwrap();
+    }
+
+    for rel in [
+        ".adsertio/claims/c1.md",
+        ".libellus/notes/n1.md",
+        ".swarmnotes/r1.md",
+        ".swarmwork/w1.txt",
+        ".wikifier_staging/wk_cache",
+        ".hub/state.json",
+        ".stele/idx",
+        ".mnema/db",
+        "_harness/ready.json",
+        ".trammel",
+    ] {
+        repo.write(rel, "tool-state\n");
+    }
+
+    let (commit_ro, tree_ro, ledger_ro) = DivergenceReceipt::stamp_git_provenance(&repo.0);
+    assert_eq!(
+        ledger_ro.status,
+        ToolLedgerState::Pass,
+        "evidence={}",
+        ledger_ro.evidence
+    );
+    assert!(commit_ro.is_some());
+    assert_eq!(
+        tree_ro.as_deref(),
+        Some(head_tree.as_str()),
+        "read-only empty .git/info/exclude must not let sibling tool stores pollute Bilanx git_tree"
+    );
+
+    // Restore writability, remove `.git/info/exclude`, and re-verify absent exclude behavior.
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        fs::set_permissions(&info_exclude, fs::Permissions::from_mode(0o644)).unwrap();
+    }
+    #[cfg(not(unix))]
+    {
+        #[allow(clippy::permissions_set_readonly_false)]
+        {
+            let mut perms = fs::metadata(&info_exclude).unwrap().permissions();
+            perms.set_readonly(false);
+            fs::set_permissions(&info_exclude, perms).unwrap();
+        }
+    }
+    fs::remove_file(&info_exclude).unwrap();
+
+    let (_, tree_absent, ledger_absent) = DivergenceReceipt::stamp_git_provenance(&repo.0);
+    assert_eq!(
+        ledger_absent.status,
+        ToolLedgerState::Pass,
+        "evidence={}",
+        ledger_absent.evidence
+    );
+    assert_eq!(
+        tree_absent.as_deref(),
+        Some(head_tree.as_str()),
+        "absent .git/info/exclude must not let sibling tool stores pollute Bilanx git_tree"
+    );
+
+    // Real untracked source file MUST still change `git_tree`.
+    repo.write("src/extra.rs", "pub fn extra() -> u32 { 2 }\n");
+    let (_, dirty_tree, dirty_ledger) = DivergenceReceipt::stamp_git_provenance(&repo.0);
+    assert_eq!(dirty_ledger.status, ToolLedgerState::Pass);
+    assert_ne!(
+        dirty_tree.as_deref(),
+        Some(head_tree.as_str()),
+        "real untracked source file src/extra.rs must change Bilanx git_tree"
+    );
+}
